@@ -1742,6 +1742,7 @@
         renderTable();
         updateAssignedToMeButtonStyle();
         startOnlineHeartbeat();
+        startAutoSyncTickets();
 
         badge.textContent = '● Connected';
         badge.className = 'text-xs px-2.5 py-1.5 rounded-full bg-emerald-500/25 text-emerald-100 font-medium';
@@ -2891,6 +2892,78 @@
     }
 
     window.addEventListener('DOMContentLoaded', checkSession);
+
+    // =========================================================
+    // SMART REAL-TIME AUTO-SYNC (UPDATE OTOMATIS TANPA REFRESH)
+    // =========================================================
+    let autoSyncTimer = null;
+    let isBackgroundSyncing = false;
+
+    async function silentBackgroundSync() {
+      // 1. Jangan jalan jika user belum login atau tab browser sedang tidak dilihat
+      if (!currentUser || document.hidden || isBackgroundSyncing) return;
+
+      // 2. JANGAN timpa layar jika user sedang membuka Modal Edit Tiket / User Manager / Ganti Password
+      //    (supaya ketikan Dev Notes / SA Notes tidak hilang di tengah jalan!)
+      const isTicketModalOpen = !document.getElementById('ticketModal')?.classList.contains('hidden');
+      const isUserModalOpen   = !document.getElementById('userManagerModal')?.classList.contains('hidden');
+      const isPassModalOpen   = !document.getElementById('changePassModal')?.classList.contains('hidden');
+      if (isTicketModalOpen || isUserModalOpen || isPassModalOpen) return;
+
+      isBackgroundSyncing = true;
+      const syncEl = document.getElementById('syncStatus');
+
+      try {
+        const res = await fetch(`${GAS_WEBAPP_URL}?action=getInitData&_t=${Date.now()}`);
+        const data = await res.json();
+
+        if (data && data.status === 'success' && Array.isArray(data.tickets)) {
+          // Cek apakah ada perubahan data dibanding data di memori saat ini
+          const oldSnapshot = JSON.stringify(appData.tickets || []);
+          const newSnapshot = JSON.stringify(data.tickets || []);
+
+          if (oldSnapshot !== newSnapshot) {
+            appData = data;
+            if (typeof updateDashboardStats === 'function') updateDashboardStats();
+            if (typeof renderTable === 'function') renderTable();
+
+            // Jika Modal Report & SLA sedang terbuka, ikut perbarui angkanya secara live!
+            const isReportOpen = !document.getElementById('reportModal')?.classList.contains('hidden');
+            if (isReportOpen && typeof renderAdminReport === 'function') {
+              renderAdminReport();
+            }
+
+            // Beri indikator visual singkat bahwa data baru saja diperbarui otomatis
+            if (syncEl) {
+              syncEl.textContent = '● Live Updated';
+              syncEl.className = 'text-[10px] sm:text-xs px-2.5 py-1.5 rounded-full bg-emerald-500/25 text-emerald-200 font-bold transition';
+              setTimeout(() => {
+                syncEl.textContent = '● Connected';
+                syncEl.className = 'text-[10px] sm:text-xs px-2.5 py-1.5 rounded-full bg-white/15 text-emerald-200 font-medium';
+              }, 2500);
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('Background sync skipped:', err);
+      } finally {
+        isBackgroundSyncing = false;
+      }
+    }
+
+    function startAutoSyncTickets() {
+      if (autoSyncTimer) clearInterval(autoSyncTimer);
+      // Cek pembaruan otomatis setiap 30 detik
+      autoSyncTimer = setInterval(silentBackgroundSync, 30000);
+    }
+
+    // Begitu Anda kembali membuka tab browser portal setelah membuka tab lain, langsung sync!
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && currentUser) {
+        silentBackgroundSync();
+      }
+    });
+    
     // =========================================================
     // ITDS ANALYTICS, SLA & WORKLOAD REPORT (ADMIN & FULL)
     // =========================================================
