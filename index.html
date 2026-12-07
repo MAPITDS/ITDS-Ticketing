@@ -3321,23 +3321,51 @@
       a.click();
       URL.revokeObjectURL(url);
     }
-    // Blokir Klik Kanan
-    document.addEventListener('contextmenu', function(e) {
-      e.preventDefault();
-    });
-  
-    // Blokir Shortcut Keyboard Inspect Element & View Source
-    document.addEventListener('keydown', function(e) {
-      if (
-        e.key === 'F12' ||
-        (e.ctrlKey && e.shiftKey && ['I', 'J', 'C', 'K'].includes(e.key.toUpperCase())) ||
-        (e.ctrlKey && ['U', 'S'].includes(e.key.toUpperCase())) ||
-        (e.metaKey && e.altKey && ['I', 'J', 'C'].includes(e.key.toUpperCase()))
-      ) {
+    (function () {
+      // 1. Blokir Klik Kanan
+      document.addEventListener('contextmenu', function (e) {
         e.preventDefault();
-        return false;
+      });
+  
+      // 2. Blokir Shortcut Keyboard DevTools & View Source
+      document.addEventListener('keydown', function (e) {
+        if (
+          e.key === 'F12' ||
+          (e.ctrlKey && e.shiftKey && ['I', 'J', 'C', 'K'].includes(e.key.toUpperCase())) ||
+          (e.ctrlKey && ['U', 'S'].includes(e.key.toUpperCase())) ||
+          (e.metaKey && e.altKey && ['I', 'J', 'C'].includes(e.key.toUpperCase()))
+        ) {
+          e.preventDefault();
+          return false;
+        }
+      });
+  
+      // 3. Kunci Layar Jika DevTools Dibuka Lewat Menu Browser
+      let isLocked = false;
+      function lockPortalScreen() {
+        if (isLocked) return;
+        isLocked = true;
+        document.body.innerHTML =
+          '<div style="display:flex;height:100vh;align-items:center;justify-content:center;font-family:sans-serif;background:#0f172a;color:#f8fafc;text-align:center;padding:24px;">' +
+          '<div><h2 style="font-size:20px;font-weight:800;margin-bottom:8px;">⚠️ Akses Dibatasi</h2>' +
+          '<p style="font-size:13px;color:#94a3b8;">Developer Tools / Inspect Element tidak diizinkan pada portal ini. Tutup panel lalu muat ulang halaman.</p></div></div>';
       }
-    });
+  
+      setInterval(function () {
+        // Deteksi DevTools docked (kanan/bawah) — aman terhadap zoom browser
+        const widthDiff = window.outerWidth - window.innerWidth > 170;
+        const heightDiff = window.outerHeight - window.innerHeight > 170;
+  
+        // Deteksi DevTools undocked (jendela terpisah) lewat jeda debugger
+        const start = performance.now();
+        debugger;
+        const timeTaken = performance.now() - start > 100;
+  
+        if (widthDiff || heightDiff || timeTaken) {
+          lockPortalScreen();
+        }
+      }, 1000);
+    })();
   </script>
 </body>
 </html>
