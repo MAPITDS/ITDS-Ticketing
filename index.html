@@ -113,7 +113,8 @@
       transform: translateY(-3px);
       box-shadow: 0 8px 20px -6px rgba(15, 23, 42, 0.12);
     }
-   /* =========================================================
+
+    /* =========================================================
        AUTO-MOBILE RESPONSIVE PATCH V2 (FULL POLISH)
     ========================================================== */
     @media (max-width: 768px) {
@@ -121,7 +122,7 @@
         overflow-x: hidden;
         max-width: 100vw;
       }
-    
+
       /* 1. Header & Menu Mobile 2 Baris Rapi */
       header .max-w-7xl {
         flex-direction: column !important;
@@ -154,7 +155,7 @@
         font-size: 11px !important;
         border-radius: 0.6rem !important;
       }
-    
+
       /* 2. Form Create Ticket Terlipat Default di HP */
       main {
         padding: 0.75rem !important;
@@ -167,7 +168,7 @@
         cursor: pointer;
         border-radius: 1rem !important;
       }
-    
+
       /* 3. Stat Cards 2x2 + 1 Full Width */
       main .grid[class*="grid-cols-5"] {
         grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
@@ -179,7 +180,7 @@
         justify-content: space-between !important;
         align-items: center !important;
       }
-    
+
       /* 4. Tabel Tiket Jadi Kartu Vertikal */
       main table, main thead, main tbody, main th, main td, main tr {
         display: block !important;
@@ -220,7 +221,7 @@
         justify-content: space-between !important;
         gap: 0.5rem !important;
       }
-    
+
       /* 5. Modal Bottom-Sheet & Anti Auto-Zoom */
       #ticketModal, #userManagerModal, #changePassModal, #reportModal {
         padding: 0 !important;
@@ -1026,11 +1027,35 @@
   <script>
     const GAS_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbxAOhY0ARkSYuhHszf7TlA9sZYyKpXBGateVUImm0KtLvfnssXEBVrSfpVKsYy6ffD-aA/exec';
     const STORAGE_KEY = 'itds_ticketing_user';
+    const TOKEN_KEY = 'itds_ticketing_token';
 
     let currentUser = null;
     let appData = { dropdowns: {}, picEmailMap: {}, userEmails: [], tickets: [] };
     let currentEditingTicket = null;
     let filterAssignedToMe = false;
+    let heartbeatTimer = null;
+    let autoSyncTimer = null;
+
+    function getSessionToken() {
+      return localStorage.getItem(TOKEN_KEY) || '';
+    }
+
+    function handleUnauthorizedSession(msg) {
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(TOKEN_KEY);
+      currentUser = null;
+      if (heartbeatTimer) clearInterval(heartbeatTimer);
+      if (autoSyncTimer) clearInterval(autoSyncTimer);
+
+      document.getElementById('appScreen').classList.add('hidden');
+      document.getElementById('loginScreen').classList.remove('hidden');
+
+      const errBox = document.getElementById('loginError');
+      if (errBox) {
+        errBox.textContent = msg || 'Sesi tidak valid atau telah berakhir. Silakan login kembali.';
+        errBox.classList.remove('hidden');
+      }
+    }
 
     document.addEventListener('DOMContentLoaded', function() {
       const ticketForm = document.getElementById('ticketForm');
@@ -1214,13 +1239,18 @@
     // ==========================================
     function checkSession() {
       const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        currentUser = JSON.parse(saved);
-        showAppScreen();
-      } else {
-        document.getElementById('loginScreen').classList.remove('hidden');
-        document.getElementById('appScreen').classList.add('hidden');
+      const token = getSessionToken();
+      if (saved && token) {
+        try {
+          currentUser = JSON.parse(saved);
+          showAppScreen();
+          return;
+        } catch (e) {}
       }
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(TOKEN_KEY);
+      document.getElementById('loginScreen').classList.remove('hidden');
+      document.getElementById('appScreen').classList.add('hidden');
     }
 
     document.getElementById('loginForm').addEventListener('submit', async (e) => {
@@ -1241,9 +1271,10 @@
         });
         const result = await res.json();
 
-        if (result.status === 'success') {
+        if (result.status === 'success' && result.token) {
           currentUser = result.user;
           localStorage.setItem(STORAGE_KEY, JSON.stringify(currentUser));
+          localStorage.setItem(TOKEN_KEY, result.token);
           e.target.reset();
           showAppScreen();
         } else {
@@ -1259,22 +1290,30 @@
       }
     });
 
-    function logoutUser() {
+    async function logoutUser() {
       if (!confirm('Are you sure (Logout) now?')) return;
+      const token = getSessionToken();
+      if (token) {
+        fetch(GAS_WEBAPP_URL, {
+          method: 'POST',
+          body: JSON.stringify({ action: 'logout', token })
+        }).catch(() => {});
+      }
       localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(TOKEN_KEY);
       currentUser = null;
+      if (heartbeatTimer) clearInterval(heartbeatTimer);
+      if (autoSyncTimer) clearInterval(autoSyncTimer);
       document.getElementById('appScreen').classList.add('hidden');
       document.getElementById('loginScreen').classList.remove('hidden');
     }
 
-    // Mengecek apakah user memiliki akses penuh ('Full')
     function isFullAccessUser() {
       if (!currentUser) return false;
       const r = (currentUser.role || '').trim().toLowerCase();
       return r === 'full' || r.includes('full');
     }
 
-    // Mengecek apakah user adalah Staff ITDS (baik role 'Admin' maupun 'Full')
     function isAdminUser() {
       if (!currentUser) return false;
       const r = (currentUser.role || '').trim().toLowerCase();
@@ -1376,10 +1415,10 @@
         }
       }
       const btnRep = document.getElementById('btnNavReports');
-        if (btnRep) {
-          if (isAdminUser()) btnRep.classList.remove('hidden');
-          else btnRep.classList.add('hidden');
-        }
+      if (btnRep) {
+        if (isAdminUser()) btnRep.classList.remove('hidden');
+        else btnRep.classList.add('hidden');
+      }
 
       document.getElementById('navUserName').textContent = currentUser.name;
       document.getElementById('navUserRole').textContent = fullMode
@@ -1482,12 +1521,19 @@
           method: 'POST',
           body: JSON.stringify({
             action: 'changePassword',
+            token: getSessionToken(),
             email: currentUser.email,
             oldPassword: oldPassword,
             newPassword: newPassword
           })
         });
         const result = await res.json();
+
+        if (result.status === 'unauthorized') {
+          closeChangePasswordModal();
+          handleUnauthorizedSession(result.message);
+          return;
+        }
 
         if (result.status === 'success') {
           alertBox.textContent = '✅ ' + result.message;
@@ -1532,7 +1578,6 @@
         fillSelect('umCompany', (appData.dropdowns && appData.dropdowns['Company']) || [], '-- Choose Company --');
         resetUserFormToCreate();
       } else {
-        // Mode View-Only (Read-Only) untuk Admin biasa
         formCol.classList.add('hidden');
         listCol.className = 'lg:col-span-12 flex flex-col space-y-3';
         actionHeader.classList.add('hidden');
@@ -1556,9 +1601,19 @@
       try {
         const res = await fetch(GAS_WEBAPP_URL, {
           method: 'POST',
-          body: JSON.stringify({ action: 'getUsers' })
+          body: JSON.stringify({
+            action: 'getUsers',
+            token: getSessionToken()
+          })
         });
         const result = await res.json();
+
+        if (result.status === 'unauthorized') {
+          closeUserManagerModal();
+          handleUnauthorizedSession(result.message);
+          return;
+        }
+
         if (result.status === 'success') {
           adminUsersCache = result.users || [];
           renderUserManagerTable();
@@ -1694,6 +1749,7 @@
 
       const payload = {
         action: mode === 'edit' ? 'adminUpdateUser' : 'createUser',
+        token: getSessionToken(),
         requesterRole: currentUser.role,
         originalEmail: document.getElementById('umOriginalEmail').value,
         userId: document.getElementById('umUserId').value.trim(),
@@ -1717,6 +1773,12 @@
           body: JSON.stringify(payload)
         });
         const result = await res.json();
+
+        if (result.status === 'unauthorized') {
+          closeUserManagerModal();
+          handleUnauthorizedSession(result.message);
+          return;
+        }
 
         if (result.status === 'success') {
           alertBox.textContent = '✅ ' + result.message;
@@ -1750,8 +1812,15 @@
       badge.className = 'text-xs px-2.5 py-1.5 rounded-full bg-white/15 text-amber-200 font-medium';
 
       try {
-        const res = await fetch(`${GAS_WEBAPP_URL}?action=getInitData`);
+        const token = getSessionToken();
+        const res = await fetch(`${GAS_WEBAPP_URL}?action=getInitData&token=${encodeURIComponent(token)}`);
         const json = await res.json();
+
+        if (json.status === 'unauthorized') {
+          handleUnauthorizedSession(json.message);
+          return;
+        }
+
         if (json.status !== 'success') throw new Error(json.message);
 
         appData = json;
@@ -1771,7 +1840,6 @@
         updateStats();
         renderTable();
         updateAssignedToMeButtonStyle();
-        startOnlineHeartbeat();
         startAutoSyncTickets();
 
         badge.textContent = '● Connected';
@@ -1779,17 +1847,15 @@
       } catch (err) {
         console.error(err);
         badge.textContent = '✕ Offline';
+        badge.className = 'text-xs px-2.5 py-1.5 rounded-full bg-rose-500/30 text-rose-200 font-medium';
       }
     }
-
-    let heartbeatTimer = null;
 
     function toggleOnlineUsersPopover() {
       const pop = document.getElementById('onlineUsersPopover');
       if (pop) pop.classList.toggle('hidden');
     }
 
-    // Tutup popover jika klik di luar area
     document.addEventListener('click', function(e) {
       const wrapper = document.getElementById('onlineUsersWrapper');
       const pop = document.getElementById('onlineUsersPopover');
@@ -1805,6 +1871,7 @@
           method: 'POST',
           body: JSON.stringify({
             action: 'heartbeat',
+            token: getSessionToken(),
             user: {
               email: currentUser.email,
               name: currentUser.name,
@@ -1813,6 +1880,10 @@
           })
         });
         const data = await res.json();
+        if (data.status === 'unauthorized') {
+          handleUnauthorizedSession(data.message);
+          return;
+        }
         if (data.status === 'success') {
           renderOnlineUsers(data.onlineUsers || []);
         }
@@ -1850,9 +1921,9 @@
     }
 
     function startOnlineHeartbeat() {
-      sendOnlineHeartbeat(); // Langsung kirim saat baru masuk
+      sendOnlineHeartbeat();
       if (heartbeatTimer) clearInterval(heartbeatTimer);
-      heartbeatTimer = setInterval(sendOnlineHeartbeat, 60000); // Ulangi tiap 60 detik
+      heartbeatTimer = setInterval(sendOnlineHeartbeat, 60000);
     }
 
     function getVisibleTickets() {
@@ -2060,7 +2131,6 @@
       }
     }
 
-    // Helper: Parse format "10-Mei-2023/08.39.39" menjadi objek Date JavaScript
     function parseIndoSheetDateTime(dateStr) {
       if (!dateStr) return null;
       const str = dateStr.toString().trim();
@@ -2095,7 +2165,6 @@
       return isNaN(fallback.getTime()) ? null : fallback;
     }
 
-    // Helper: Format objek Date kembali ke "17-Mei-2023/08.39.39"
     function formatIndoSheetDateTime(dateObj) {
       const monthsIndo = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
       const pad = (n) => String(n).padStart(2, '0');
@@ -2110,7 +2179,6 @@
       return `${dd}-${mmm}-${yyyy}/${hh}.${mm}.${ss}`;
     }
 
-    // Kalkulasi Est Done sesuai matriks Priority & Ticket Level
     function calculateEstDone(levelInputId, priorityInputId, estOutputId, baseDateStr = null) {
       if (!isFullAccessUser()) return;
       const level = (document.getElementById(levelInputId)?.value || '').toUpperCase().trim();
@@ -2118,27 +2186,9 @@
       if (!level || !priority) return;
 
       const slaMatrix = {
-        'HIGH': {
-          'TRIVIAL': 1,
-          'EASY': 3,
-          'MEDIUM': 7,
-          'HARD': 15,
-          'VERY HARD': 30
-        },
-        'MEDIUM': {
-          'TRIVIAL': 7,
-          'EASY': 14,
-          'MEDIUM': 21,
-          'HARD': 30,
-          'VERY HARD': 45
-        },
-        'LOW': {
-          'TRIVIAL': 10,
-          'EASY': 20,
-          'MEDIUM': 30,
-          'HARD': 45,
-          'VERY HARD': 60
-        }
+        'HIGH': { 'TRIVIAL': 1, 'EASY': 3, 'MEDIUM': 7, 'HARD': 15, 'VERY HARD': 30 },
+        'MEDIUM': { 'TRIVIAL': 7, 'EASY': 14, 'MEDIUM': 21, 'HARD': 30, 'VERY HARD': 45 },
+        'LOW': { 'TRIVIAL': 10, 'EASY': 20, 'MEDIUM': 30, 'HARD': 45, 'VERY HARD': 60 }
       };
 
       const daysToAdd = slaMatrix[priority]?.[level];
@@ -2185,7 +2235,6 @@
           delete dataObj['Priority'];
           delete dataObj['Est Done'];
         } else if (!isFullAccessUser()) {
-          // Admin biasa tidak dapat mengatur Ticket Level, Priority, Est Done, atau langsung Done/Cancel
           delete dataObj['Ticket Level'];
           delete dataObj['Priority'];
           delete dataObj['Est Done'];
@@ -2201,6 +2250,7 @@
           method: 'POST',
           body: JSON.stringify({
             action: 'createTicket',
+            token: getSessionToken(),
             isAdmin: isAdminUser(),
             role: currentUser.role,
             data: dataObj,
@@ -2208,6 +2258,11 @@
           })
         });
         const result = await res.json();
+
+        if (result.status === 'unauthorized') {
+          handleUnauthorizedSession(result.message);
+          return;
+        }
 
         if (result.status === 'success') {
           alert(result.message);
@@ -2269,7 +2324,6 @@
       const diffMs = estDate.getTime() - now.getTime();
       const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
 
-      // 1. OVERDUE (Waktu Est Done sudah terlewati)
       if (diffMs < 0) {
         const overdueText = formatDurationCompact(diffMs);
         return {
@@ -2286,7 +2340,6 @@
         };
       }
 
-      // 2. WARNING H-3 (Dalam 3 hari ke depan sebelum Est Done)
       if (diffMs <= threeDaysMs) {
         const remainingText = formatDurationCompact(diffMs);
         return {
@@ -2303,7 +2356,6 @@
         };
       }
 
-      // 3. NORMAL (> 3 hari)
       return {
         status: 'normal',
         priorityRank: 3,
@@ -2372,7 +2424,6 @@
           const text = `${t['Issue ID']} ${t['Request Access-Module-Support']} ${t['Description']} ${t['Full Name']} ${t['Assigned']} ${t['Assigned 2']}`.toLowerCase();
           return matchSt && (!kw || text.includes(kw));
         })
-        // Auto-Sort: Overdue paling atas, lalu Warning H-3, lalu sisanya urut waktu terdekat
         .sort((a, b) => {
           if (a.sla.priorityRank !== b.sla.priorityRank) {
             return a.sla.priorityRank - b.sla.priorityRank;
@@ -2438,7 +2489,6 @@
       return 'bg-amber-100 text-amber-800';
     }
 
-    // Helper untuk membuat textarea otomatis menyesuaikan tinggi dengan panjang teks
     function autoResizeTextarea(el) {
       if (!el) return;
       el.style.height = 'auto';
@@ -2748,7 +2798,6 @@
       }
 
       document.getElementById('ticketModal').classList.remove('hidden');
-      // Hitung ulang tinggi Notes & SA Note setelah modal tampil di layar
       if (adminMode) {
         autoResizeTextarea(document.getElementById('edit-Notes'));
         autoResizeTextarea(document.getElementById('edit-SANote'));
@@ -2851,7 +2900,6 @@
         const targetStateLower = targetState.trim().toLowerCase();
         const originalStateLower = (currentEditingTicket['State'] || '').trim().toLowerCase();
 
-        // Cegah Admin biasa mengubah state ke Done atau Cancel
         if (!fullMode && (targetStateLower === 'done' || targetStateLower === 'cancel') && targetStateLower !== originalStateLower) {
           alert(`⚠️ Access Denied!\nOnly the -Full- role is permitted to change the ticket status to "${targetState}".`);
           return;
@@ -2899,6 +2947,7 @@
           method: 'POST',
           body: JSON.stringify({
             action: 'updateTicket',
+            token: getSessionToken(),
             issueId: currentEditingTicket['Issue ID'],
             isAdmin: isAdminUser(),
             role: currentUser.role,
@@ -2907,6 +2956,13 @@
           })
         });
         const result = await res.json();
+
+        if (result.status === 'unauthorized') {
+          closeModal();
+          handleUnauthorizedSession(result.message);
+          return;
+        }
+
         if (result.status === 'success') {
           closeModal();
           loadSheetData();
@@ -2926,15 +2982,11 @@
     // =========================================================
     // SMART REAL-TIME AUTO-SYNC (UPDATE OTOMATIS TANPA REFRESH)
     // =========================================================
-    let autoSyncTimer = null;
     let isBackgroundSyncing = false;
 
     async function silentBackgroundSync() {
-      // 1. Jangan jalan jika user belum login atau tab browser sedang tidak dilihat
       if (!currentUser || document.hidden || isBackgroundSyncing) return;
 
-      // 2. JANGAN timpa layar jika user sedang membuka Modal Edit Tiket / User Manager / Ganti Password
-      //    (supaya ketikan Dev Notes / SA Notes tidak hilang di tengah jalan!)
       const isTicketModalOpen = !document.getElementById('ticketModal')?.classList.contains('hidden');
       const isUserModalOpen   = !document.getElementById('userManagerModal')?.classList.contains('hidden');
       const isPassModalOpen   = !document.getElementById('changePassModal')?.classList.contains('hidden');
@@ -2944,32 +2996,36 @@
       const syncEl = document.getElementById('syncStatus');
 
       try {
-        const res = await fetch(`${GAS_WEBAPP_URL}?action=getInitData&_t=${Date.now()}`);
+        const token = getSessionToken();
+        const res = await fetch(`${GAS_WEBAPP_URL}?action=getInitData&token=${encodeURIComponent(token)}&_t=${Date.now()}`);
         const data = await res.json();
 
+        if (data && data.status === 'unauthorized') {
+          handleUnauthorizedSession(data.message);
+          return;
+        }
+
         if (data && data.status === 'success' && Array.isArray(data.tickets)) {
-          // Cek apakah ada perubahan data dibanding data di memori saat ini
           const oldSnapshot = JSON.stringify(appData.tickets || []);
           const newSnapshot = JSON.stringify(data.tickets || []);
 
           if (oldSnapshot !== newSnapshot) {
             appData = data;
-            if (typeof updateDashboardStats === 'function') updateDashboardStats();
-            if (typeof renderTable === 'function') renderTable();
+            updateStats();
+            renderTable();
+            updateAssignedToMeButtonStyle();
 
-            // Jika Modal Report & SLA sedang terbuka, ikut perbarui angkanya secara live!
             const isReportOpen = !document.getElementById('reportModal')?.classList.contains('hidden');
             if (isReportOpen && typeof renderAdminReport === 'function') {
               renderAdminReport();
             }
 
-            // Beri indikator visual singkat bahwa data baru saja diperbarui otomatis
             if (syncEl) {
               syncEl.textContent = '● Live Updated';
               syncEl.className = 'text-[10px] sm:text-xs px-2.5 py-1.5 rounded-full bg-emerald-500/25 text-emerald-200 font-bold transition';
               setTimeout(() => {
                 syncEl.textContent = '● Connected';
-                syncEl.className = 'text-[10px] sm:text-xs px-2.5 py-1.5 rounded-full bg-white/15 text-emerald-200 font-medium';
+                syncEl.className = 'text-xs px-2.5 py-1.5 rounded-full bg-emerald-500/25 text-emerald-100 font-medium';
               }, 2500);
             }
           }
@@ -2983,17 +3039,15 @@
 
     function startAutoSyncTickets() {
       if (autoSyncTimer) clearInterval(autoSyncTimer);
-      // Cek pembaruan otomatis setiap 30 detik
       autoSyncTimer = setInterval(silentBackgroundSync, 30000);
     }
 
-    // Begitu Anda kembali membuka tab browser portal setelah membuka tab lain, langsung sync!
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && currentUser) {
         silentBackgroundSync();
       }
     });
-    
+
     // =========================================================
     // ITDS ANALYTICS, SLA & WORKLOAD REPORT (ADMIN & FULL)
     // =========================================================
@@ -3005,7 +3059,6 @@
         return;
       }
 
-      // Isi opsi filter Company secara dinamis dari data tiket
       const compSelect = document.getElementById('repFilterCompany');
       if (compSelect && appData && Array.isArray(appData.tickets)) {
         const companies = [...new Set(appData.tickets.map(t => (t['Company'] || '').trim()).filter(Boolean))].sort();
@@ -3031,12 +3084,10 @@
         jan: 0, feb: 1, mar: 2, apr: 3, mei: 4, may: 4,
         jun: 5, jul: 6, agu: 7, aug: 7, sep: 8, okt: 9, oct: 9, nov: 10, des: 11, dec: 11
       };
-      // Format dd-MMM-yyyy/HH.mm.ss atau dd/MMM/yyyy HH:mm:ss
       const m1 = s.match(/^(\d{1,2})[-\/]([A-Za-z]+)[-\/](\d{4})(?:[\/\s]+(\d{1,2})[\.:](\d{1,2})(?:[\.:](\d{1,2}))?)?/);
       if (m1 && monthMap[m1[2].toLowerCase()] !== undefined) {
         return new Date(+m1[3], monthMap[m1[2].toLowerCase()], +m1[1], +(m1[4]||0), +(m1[5]||0), +(m1[6]||0));
       }
-      // Format dd/mm/yyyy HH:mm:ss
       const m2 = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[\s]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
       if (m2) {
         return new Date(+m2[3], +m2[2] - 1, +m2[1], +(m2[4]||0), +(m2[5]||0), +(m2[6]||0));
@@ -3076,7 +3127,6 @@
 
       document.getElementById('repPeriodSummary').textContent = `Menganalisis ${filtered.length} tiket`;
 
-      // Variabel Agregasi
       let doneCount = 0;
       let cancelCount = 0;
       let activeCount = 0;
@@ -3128,7 +3178,6 @@
         if (isOverdue) overdueCount++;
         if ((t['User Verification'] || '').toString().trim().toUpperCase() === 'INCOMPLETE') incompleteCount++;
 
-        // Evaluasi SLA untuk tiket Done yang punya Est Done
         let ticketMetSla = null;
         if (isDone && dtEst) {
           slaEvaluated++;
@@ -3141,25 +3190,21 @@
           }
         }
 
-        // Hitung MTTR (Date Done - Date Created)
         if (isDone && dtCreated && dtDone && dtDone >= dtCreated) {
           const diffHours = (dtDone - dtCreated) / (1000 * 60 * 60);
           mttrTotalHours += diffHours;
           mttrCount++;
         }
 
-        // Hitung CSAT
         const rating = parseFloat(t['User Feedback']);
         if (!isNaN(rating) && rating > 0) {
           csatSum += rating;
           csatCount++;
         }
 
-        // Hitung Cost
         const rawCost = String(t['Cost'] || '').replace(/[^\d]/g, '');
         if (rawCost) totalCost += parseInt(rawCost, 10);
 
-        // Agregasi PIC 1 (Assigned) & PIC 2 (Assigned 2)
         const pic1 = (t['Assigned'] || '').trim() || 'Unassigned';
         const p1 = ensurePic(pic1);
         p1.totalPrimary++;
@@ -3181,7 +3226,6 @@
           p2.totalSecondary++;
         }
 
-        // Agregasi Modul, Level, Company
         const mod = (t['Request Access-Module-Support'] || 'Lainnya').trim();
         moduleMap[mod] = (moduleMap[mod] || 0) + 1;
 
@@ -3192,7 +3236,6 @@
         companyMap[comp] = (companyMap[comp] || 0) + 1;
       });
 
-      // Render KPI Cards
       const slaRate = slaEvaluated > 0 ? Math.round((slaOnTime / slaEvaluated) * 100) : 0;
       document.getElementById('repKpiSla').textContent = slaEvaluated > 0 ? `${slaRate}%` : 'N/A';
       document.getElementById('repKpiSla').className = `text-2xl font-black mt-1 ${slaRate >= 85 ? 'text-emerald-600' : (slaRate >= 70 ? 'text-amber-500' : 'text-rose-600')}`;
@@ -3219,7 +3262,6 @@
       document.getElementById('repKpiDoneRate').textContent = `${doneRate}% Done`;
       document.getElementById('repKpiCost').textContent = `Total Cost: Rp ${totalCost.toLocaleString('id-ID')}`;
 
-      // Render Tabel PIC
       const picRows = Object.values(picStats).sort((a, b) => {
         if (a.name === 'Unassigned') return 1;
         if (b.name === 'Unassigned') return -1;
@@ -3264,7 +3306,6 @@
         }).join('');
       }
 
-      // Render Breakdown Modul
       const maxMod = Math.max(...Object.values(moduleMap), 1);
       document.getElementById('repModuleBars').innerHTML = Object.entries(moduleMap)
         .sort((a, b) => b[1] - a[1])
@@ -3283,7 +3324,6 @@
           `;
         }).join('') || '<p class="text-slate-400">Belum ada data.</p>';
 
-      // Render Breakdown Level & Company
       const renderSimpleKeyVal = (mapObj, badgeClass) => Object.entries(mapObj)
         .sort((a, b) => b[1] - a[1])
         .map(([k, v]) => `
@@ -3321,12 +3361,13 @@
       a.click();
       URL.revokeObjectURL(url);
     }
+
     (function () {
       // 1. Blokir Klik Kanan
       document.addEventListener('contextmenu', function (e) {
         e.preventDefault();
       });
-  
+
       // 2. Blokir Shortcut Keyboard DevTools & View Source
       document.addEventListener('keydown', function (e) {
         if (
@@ -3339,7 +3380,7 @@
           return false;
         }
       });
-  
+
       // 3. Kunci Layar Jika DevTools Dibuka Lewat Menu Browser
       let isLocked = false;
       function lockPortalScreen() {
@@ -3350,17 +3391,15 @@
           '<div><h2 style="font-size:20px;font-weight:800;margin-bottom:8px;">⚠️ Akses Dibatasi</h2>' +
           '<p style="font-size:13px;color:#94a3b8;">Developer Tools / Inspect Element tidak diizinkan pada portal ini. Tutup panel lalu muat ulang halaman.</p></div></div>';
       }
-  
+
       setInterval(function () {
-        // Deteksi DevTools docked (kanan/bawah) — aman terhadap zoom browser
         const widthDiff = window.outerWidth - window.innerWidth > 170;
         const heightDiff = window.outerHeight - window.innerHeight > 170;
-  
-        // Deteksi DevTools undocked (jendela terpisah) lewat jeda debugger
+
         const start = performance.now();
         debugger;
         const timeTaken = performance.now() - start > 100;
-  
+
         if (widthDiff || heightDiff || timeTaken) {
           lockPortalScreen();
         }
