@@ -1073,6 +1073,7 @@
       currentUser = null;
       if (heartbeatTimer) clearInterval(heartbeatTimer);
       if (autoSyncTimer) clearInterval(autoSyncTimer);
+      if (globalChatPollTimer) clearInterval(globalChatPollTimer);
 
       document.getElementById('appScreen').classList.add('hidden');
       document.getElementById('loginScreen').classList.remove('hidden');
@@ -1331,6 +1332,7 @@
       currentUser = null;
       if (heartbeatTimer) clearInterval(heartbeatTimer);
       if (autoSyncTimer) clearInterval(autoSyncTimer);
+      if (globalChatPollTimer) clearInterval(globalChatPollTimer);
       document.getElementById('appScreen').classList.add('hidden');
       document.getElementById('loginScreen').classList.remove('hidden');
     }
@@ -1460,6 +1462,7 @@
 
       loadSheetData();
       startOnlineHeartbeat();
+      startGlobalChatPolling();
     }
 
     function applyUserAutoFillAndPermissions() {
@@ -2473,12 +2476,18 @@
           : '';
         const ratingBadge = t['User Feedback'] ? `<span class="mt-1 inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">⭐ ${t['User Feedback']}/10</span>` : '';
         const picText = t['Assigned 2'] ? `${t['Assigned'] || '-'} & ${t['Assigned 2']}` : (t['Assigned'] || '-');
+        const idKey = String(t['Issue ID'] || '').trim();
+        const totalChat = chatSummariesCache[idKey]?.count || 0;
+        const seenChat = getSeenChatCounts()[idKey] || 0;
+        const unreadChatBadge = totalChat > seenChat
+          ? `<span class="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-extrabold bg-rose-600 text-white animate-bounce">💬 ${totalChat - seenChat}</span>`
+          : '';
 
         return `
           <tr onclick='openTicketModal(${JSON.stringify(t).replace(/'/g, "&#39;")})' class="ticket-row ${sla.rowClass} cursor-pointer group">
             <td class="py-3.5 px-4 font-extrabold text-indigo-600 align-top whitespace-nowrap">
               <div class="flex items-center gap-1">
-                <span>#${t['Issue ID']}</span>
+                <span>#${t['Issue ID']}</span>${unreadChatBadge}
                 <span class="row-arrow text-indigo-500 font-black">→</span>
               </div>
             </td>
@@ -2902,6 +2911,23 @@
       if (!listEl) return;
 
       if (badgeEl) badgeEl.textContent = messages.length;
+      if (currentEditingTicket) {
+        const idStr = String(currentEditingTicket['Issue ID']).trim();
+        const prevCount = getSeenChatCounts()[idStr] || 0;
+        if (messages.length > prevCount && prevCount > 0) {
+          const lastMsg = messages[messages.length - 1];
+          const myEmailCheck = (currentUser?.email || '').trim().toLowerCase();
+          if (lastMsg && lastMsg.senderEmail.trim().toLowerCase() !== myEmailCheck) {
+            if (document.hidden) {
+              showBrowserChatNotification(idStr, lastMsg.senderName, lastMsg.message);
+            } else {
+              playChatNotificationSound();
+            }
+          }
+        }
+        markTicketChatAsSeen(idStr, messages.length);
+        renderTable();
+      }  
 
       if (messages.length === 0) {
         listEl.innerHTML = '<p class="text-center text-slate-400 py-4 italic">Belum ada diskusi. Mulai percakapan untuk klarifikasi kendala atau progres tiket.</p>';
@@ -2989,6 +3015,223 @@
         btnEl.textContent = 'Kirim ➤';
         inputEl.focus();
       }
+    }
+    // ==========================================
+    // BROWSER NOTIFICATION & SOUND ALERT (CHAT)
+    // ==========================================
+    const CHAT_SEEN_KEY = 'itds_chat_seen_counts';
+    let chatSummariesCache = {};
+    let isFirstChatPoll = true;
+    let lastNotifiedSignature = '';
+    let globalChatPollTimer = null;
+
+    function getSeenChatCounts() {
+      try {
+        return JSON.parse(localStorage.getItem(CHAT_SEEN_KEY) || '{}');
+      } catch (e) {
+        return {};
+      }
+    }
+
+    function markTicketChatAsSeen(issueId, count) {
+      if (!issueId) return;
+      const seen = getSeenChatCounts();
+      seen[String(issueId)] = count;
+      localStorage.setItem(CHAT_SEEN_KEY, JSON.stringify(seen));
+    }
+
+    function updateNotifBellVisual() {
+      const btn = document.getElementById('btnNotifToggle');
+      if (!btn || !('Notification' in window)) return;
+
+      if (Notification.permission === 'granted') {
+        btn.textContent = '🔔 On';
+        btn.title = 'Notifikasi Browser Aktif';
+        btn.className = 'bg-emerald-500/25 text-emerald-100 text-xs font-bold px-2.5 py-1.5 rounded-lg border border-emerald-400/30 transition';
+      } else if (Notification.permission === 'denied') {
+        btn.textContent = '🔕 Blocked';
+        btn.title = 'Notifikasi diblokir browser. Izinkan melalui ikon gembok di address bar.';
+        btn.className = 'bg-rose-500/30 text-rose-200 text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-rose-400/30 transition';
+      } else {
+        btn.textContent = '🔔 Off';
+        btn.title = 'Klik untuk mengaktifkan pop-up notifikasi chat';
+        btn.className = 'bg-amber-400/25 hover:bg-amber-400/40 text-amber-200 text-xs font-bold px-2.5 py-1.5 rounded-lg border border-amber-300/40 transition animate-pulse';
+      }
+    }
+
+    async function requestBrowserNotificationPermission(isManualClick = false) {
+      if (!('Notification' in window)) {
+        if (isManualClick) alert('Browser Anda tidak mendukung notifikasi desktop.');
+        return;
+      }
+
+      if (Notification.permission === 'default') {
+        const perm = await Notification.requestPermission();
+        updateNotifBellVisual();
+        if (perm === 'granted' && isManualClick) {
+          playChatNotificationSound();
+          new Notification('ITDS Ticketing System', {
+            body: 'Notifikasi chat tiket berhasil diaktifkan!',
+            icon: 'favicon.png'
+          });
+        }
+      } else if (Notification.permission === 'denied' && isManualClick) {
+        alert('Notifikasi diblokir oleh browser. Silakan klik ikon gembok/pengaturan di sebelah kiri URL address bar lalu ubah Notifications menjadi Allow.');
+      } else if (Notification.permission === 'granted' && isManualClick) {
+        playChatNotificationSound();
+        new Notification('ITDS Ticketing System', {
+          body: 'Tes notifikasi berhasil! Anda akan mendapat alert saat ada balasan tiket.',
+          icon: 'favicon.png'
+        });
+      }
+    }
+
+    // Minta izin otomatis saat user pertama kali klik di halaman portal
+    document.addEventListener('click', () => {
+      if ('Notification' in window && Notification.permission === 'default') {
+        requestBrowserNotificationPermission(false);
+      }
+    }, { once: true });
+
+    function playChatNotificationSound() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const now = ctx.currentTime;
+
+        // Nada 1 (C6)
+        const osc1 = ctx.createOscillator();
+        const gain1 = ctx.createGain();
+        osc1.type = 'sine';
+        osc1.frequency.setValueAtTime(1046.5, now);
+        gain1.gain.setValueAtTime(0.12, now);
+        gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+        osc1.connect(gain1);
+        gain1.connect(ctx.destination);
+        osc1.start(now);
+        osc1.stop(now + 0.18);
+
+        // Nada 2 (E6)
+        const osc2 = ctx.createOscillator();
+        const gain2 = ctx.createGain();
+        osc2.type = 'sine';
+        osc2.frequency.setValueAtTime(1318.5, now + 0.14);
+        gain2.gain.setValueAtTime(0.14, now + 0.14);
+        gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+        osc2.connect(gain2);
+        gain2.connect(ctx.destination);
+        osc2.start(now + 0.14);
+        osc2.stop(now + 0.42);
+      } catch (e) {}
+    }
+
+    function showBrowserChatNotification(issueId, senderName, messageText) {
+      playChatNotificationSound();
+
+      if (!('Notification' in window) || Notification.permission !== 'granted') return;
+
+      const notif = new Notification(`💬 Tiket #${issueId} — ${senderName}`, {
+        body: messageText.length > 120 ? messageText.slice(0, 117) + '...' : messageText,
+        icon: 'favicon.png',
+        tag: `itds-ticket-chat-${issueId}`,
+        renotify: true
+      });
+
+      notif.onclick = function () {
+        window.focus();
+        notif.close();
+        const targetTicket = (appData.tickets || []).find(
+          t => String(t['Issue ID']).trim() === String(issueId).trim()
+        );
+        if (targetTicket) {
+          openTicketModal(targetTicket);
+        }
+      };
+    }
+
+    function isTicketRelevantForChatNotif(ticket) {
+      if (!ticket || !currentUser) return false;
+      const myEmail = (currentUser.email || '').trim().toLowerCase();
+
+      if (!isAdminUser()) {
+        // User biasa: notifikasi untuk tiket miliknya sendiri
+        return (ticket['Created By'] || '').trim().toLowerCase() === myEmail;
+      }
+
+      // Admin/Full: jika filter "Assigned to Me" aktif, fokus pada tiket yang ditugaskan ke dia
+      if (filterAssignedToMe) {
+        return isTicketAssignedToCurrentUser(ticket);
+      }
+      return true;
+    }
+
+    async function checkGlobalChatNotifications() {
+      if (!currentUser) return;
+      try {
+        const token = getSessionToken();
+        const res = await fetch(`${GAS_WEBAPP_URL}?action=getChatUpdates&token=${encodeURIComponent(token)}&_t=${Date.now()}`);
+        const json = await res.json();
+        if (json.status !== 'success' || !json.summaries) return;
+
+        const summaries = json.summaries;
+        chatSummariesCache = summaries;
+        const seen = getSeenChatCounts();
+
+        // Pada pengecekan pertama saat baru buka web, sinkronkan jumlah pesan lama agar tidak spam pop-up
+        if (isFirstChatPoll) {
+          Object.entries(summaries).forEach(([id, info]) => {
+            if (seen[id] === undefined) {
+              seen[id] = info.count;
+            }
+          });
+          localStorage.setItem(CHAT_SEEN_KEY, JSON.stringify(seen));
+          isFirstChatPoll = false;
+          renderTable();
+          return;
+        }
+
+        const myEmail = (currentUser.email || '').trim().toLowerCase();
+        let hasUnreadChanges = false;
+
+        Object.entries(summaries).forEach(([issueId, info]) => {
+          const prevSeen = seen[issueId] || 0;
+          if (info.count > prevSeen) {
+            hasUnreadChanges = true;
+            const senderEmail = (info.lastSenderEmail || '').trim().toLowerCase();
+            const isModalOpenForThis = currentEditingTicket &&
+              String(currentEditingTicket['Issue ID']).trim() === String(issueId) &&
+              !document.getElementById('ticketModal')?.classList.contains('hidden');
+
+            // Jika modal tiket ini sedang terbuka dan tab aktif, langsung tandai sudah dibaca
+            if (isModalOpenForThis && !document.hidden) {
+              markTicketChatAsSeen(issueId, info.count);
+              return;
+            }
+
+            const ticketObj = (appData.tickets || []).find(t => String(t['Issue ID']).trim() === String(issueId));
+            const signature = `${issueId}_${info.count}_${info.lastTimestamp}`;
+
+            if (senderEmail !== myEmail && isTicketRelevantForChatNotif(ticketObj) && lastNotifiedSignature !== signature) {
+              lastNotifiedSignature = signature;
+              showBrowserChatNotification(issueId, info.lastSenderName || 'Rekan Tim', info.lastMessage || 'Pesan baru');
+            }
+          }
+        });
+
+        if (hasUnreadChanges) {
+          renderTable();
+        }
+      } catch (err) {
+        console.warn('Global chat poll skipped:', err);
+      }
+    }
+
+    function startGlobalChatPolling() {
+      updateNotifBellVisual();
+      checkGlobalChatNotifications();
+      if (globalChatPollTimer) clearInterval(globalChatPollTimer);
+      globalChatPollTimer = setInterval(checkGlobalChatNotifications, 15000);
     }
 
     function setUserVerification(status) {
