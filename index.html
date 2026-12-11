@@ -3797,11 +3797,11 @@
     }
 
     (function () {
-      // Deteksi perangkat HP & Tablet (termasuk iPhone, iPad, iPadOS, dan Android)
+      // Deteksi perangkat HP & Tablet (iPhone, iPad, iPadOS, Android)
       const isMobileOrTablet = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
         (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
-      // 1. Blokir Klik Kanan (hanya di Desktop agar tekan-tahan/copy di HP tetap normal)
+      // 1. Blokir Klik Kanan (khusus Desktop)
       if (!isMobileOrTablet) {
         document.addEventListener('contextmenu', function (e) {
           e.preventDefault();
@@ -3821,7 +3821,7 @@
         }
       });
 
-      // 3. Kunci Layar Jika DevTools Dibuka (Khusus Browser Desktop)
+      // 3. Kunci Layar Jika DevTools Dibuka (Kompensasi Zoom Browser Desktop)
       if (isMobileOrTablet) return;
 
       let isLocked = false;
@@ -3835,14 +3835,17 @@
       }
 
       setInterval(function () {
-        const widthDiff = window.outerWidth - window.innerWidth > 170;
-        const heightDiff = window.outerHeight - window.innerHeight > 170;
+        // Hitung rasio zoom browser agar zoom in/out tidak dianggap DevTools
+        const zoomRatio = window.innerWidth > 0 ? (window.outerWidth / window.innerWidth) : 1;
+        const topChromeHeight = 115; // Estimasi tinggi tab + address bar + bookmarks bar
+        const expectedInnerHeight = (window.outerHeight - topChromeHeight) / zoomRatio;
+        const dockedPanelDiff = Math.abs(window.innerHeight - expectedInnerHeight) > 150;
 
         const start = performance.now();
         debugger;
         const timeTaken = performance.now() - start > 250;
 
-        if (widthDiff || heightDiff || timeTaken) {
+        if (dockedPanelDiff || timeTaken) {
           lockPortalScreen();
         }
       }, 1000);
