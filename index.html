@@ -2881,7 +2881,7 @@
       if (!listEl) return;
 
       if (!isSilent) {
-        listEl.innerHTML = '<p class="text-center text-slate-400 py-4">⏳ Memuat riwayat diskusi...</p>';
+        listEl.innerHTML = '<p class="text-center text-slate-400 py-4">⏳ Loading discussion history...</p>';
       }
 
       try {
@@ -2900,7 +2900,7 @@
         }
       } catch (err) {
         if (!isSilent) {
-          listEl.innerHTML = `<p class="text-center text-rose-500 py-3">Gagal memuat diskusi: ${err.message}</p>`;
+          listEl.innerHTML = `<p class="text-center text-rose-500 py-3">Failed to load discussion: ${err.message}</p>`;
         }
       }
     }
@@ -3005,14 +3005,14 @@
           const listEl = document.getElementById('ticketChatList');
           if (listEl) listEl.scrollTop = listEl.scrollHeight;
         } else {
-          alert(json.message || 'Gagal mengirim pesan.');
+          alert(json.message || 'Failed sending message.');
         }
       } catch (err) {
-        alert('Error mengirim pesan: ' + err.message);
+        alert('Error sending message: ' + err.message);
       } finally {
         inputEl.disabled = false;
         btnEl.disabled = false;
-        btnEl.textContent = 'Kirim ➤';
+        btnEl.textContent = 'Send ➤';
         inputEl.focus();
       }
     }
@@ -3046,22 +3046,22 @@
 
       if (Notification.permission === 'granted') {
         btn.textContent = '🔔 On';
-        btn.title = 'Notifikasi Browser Aktif';
+        btn.title = 'Browser Notifications Enabled';
         btn.className = 'bg-emerald-500/25 text-emerald-100 text-xs font-bold px-2.5 py-1.5 rounded-lg border border-emerald-400/30 transition';
       } else if (Notification.permission === 'denied') {
         btn.textContent = '🔕 Blocked';
-        btn.title = 'Notifikasi diblokir browser. Izinkan melalui ikon gembok di address bar.';
+        btn.title = 'Notifications are blocked by the browser. Allow them via the padlock icon in the address bar.';
         btn.className = 'bg-rose-500/30 text-rose-200 text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-rose-400/30 transition';
       } else {
         btn.textContent = '🔔 Off';
-        btn.title = 'Klik untuk mengaktifkan pop-up notifikasi chat';
+        btn.title = 'Click to enable chat notification pop-ups';
         btn.className = 'bg-amber-400/25 hover:bg-amber-400/40 text-amber-200 text-xs font-bold px-2.5 py-1.5 rounded-lg border border-amber-300/40 transition animate-pulse';
       }
     }
 
     async function requestBrowserNotificationPermission(isManualClick = false) {
       if (!('Notification' in window)) {
-        if (isManualClick) alert('Browser Anda tidak mendukung notifikasi desktop.');
+        if (isManualClick) alert('Your browser does not support desktop notifications.');
         return;
       }
 
@@ -3071,16 +3071,16 @@
         if (perm === 'granted' && isManualClick) {
           playChatNotificationSound();
           new Notification('ITDS Ticketing System', {
-            body: 'Notifikasi chat tiket berhasil diaktifkan!',
+            body: 'Ticket chat notification successfully enabled!',
             icon: 'favicon.png'
           });
         }
       } else if (Notification.permission === 'denied' && isManualClick) {
-        alert('Notifikasi diblokir oleh browser. Silakan klik ikon gembok/pengaturan di sebelah kiri URL address bar lalu ubah Notifications menjadi Allow.');
+        alert('Notifications are blocked by the browser. Please click the padlock/settings icon to the left of the URL address bar and change Notifications to Allow.');
       } else if (Notification.permission === 'granted' && isManualClick) {
         playChatNotificationSound();
         new Notification('ITDS Ticketing System', {
-          body: 'Tes notifikasi berhasil! Anda akan mendapat alert saat ada balasan tiket.',
+          body: 'Notification test successful! You will receive an alert when there is a ticket reply..',
           icon: 'favicon.png'
         });
       }
