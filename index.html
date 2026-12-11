@@ -720,7 +720,7 @@
           </div>
 
           <div class="p-2.5 bg-slate-50 border-t border-slate-200 flex items-end gap-2">
-            <textarea id="ticketChatInput" rows="1" placeholder="Tulis pesan diskusi untuk tiket ini... (Enter untuk kirim)"
+            <textarea id="ticketChatInput" rows="1" placeholder="Write a discussion message for this ticket... (Press Enter to send)"
               onkeydown="handleChatInputKeydown(event)"
               class="flex-1 text-xs border border-slate-300 rounded-xl px-3 py-2 bg-white focus:ring-2 focus:ring-indigo-500 outline-none resize-none max-h-24"></textarea>
             <button type="button" id="btnSendChat" onclick="sendTicketChat()"
@@ -2930,7 +2930,7 @@
       }  
 
       if (messages.length === 0) {
-        listEl.innerHTML = '<p class="text-center text-slate-400 py-4 italic">Belum ada diskusi. Mulai percakapan untuk klarifikasi kendala atau progres tiket.</p>';
+        listEl.innerHTML = '<p class="text-center text-slate-400 py-4 italic">No discussions yet. Start a conversation to clarify any issues or the progress of the ticket.</p>';
         return;
       }
 
