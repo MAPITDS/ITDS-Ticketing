@@ -702,6 +702,33 @@
 
         <!-- KONTAINER KONFIRMASI USER & PENILAIAN -->
         <div id="userVerificationContainer"></div>
+        <!-- KONTAINER DISKUSI / CHAT TIKET -->
+        <div id="ticketChatContainer" class="border border-indigo-200 bg-indigo-50/30 rounded-2xl overflow-hidden">
+          <div class="bg-indigo-100/70 px-4 py-2.5 flex items-center justify-between border-b border-indigo-200/80">
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-extrabold text-indigo-900">💬 Discuss Ticket (User ↔ ITDS)</span>
+              <span id="chatMsgCountBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-600 text-white">0</span>
+            </div>
+            <button type="button" onclick="loadTicketChat(currentEditingTicket?.['Issue ID'])"
+              class="text-[11px] font-bold text-indigo-700 hover:underline">
+              ↻ Refresh
+            </button>
+          </div>
+
+          <div id="ticketChatList" class="p-3.5 max-h-56 overflow-y-auto space-y-2.5 bg-white/80 text-xs">
+            <p class="text-center text-slate-400 py-4">Load discuss...</p>
+          </div>
+
+          <div class="p-2.5 bg-slate-50 border-t border-slate-200 flex items-end gap-2">
+            <textarea id="ticketChatInput" rows="1" placeholder="Tulis pesan diskusi untuk tiket ini... (Enter untuk kirim)"
+              onkeydown="handleChatInputKeydown(event)"
+              class="flex-1 text-xs border border-slate-300 rounded-xl px-3 py-2 bg-white focus:ring-2 focus:ring-indigo-500 outline-none resize-none max-h-24"></textarea>
+            <button type="button" id="btnSendChat" onclick="sendTicketChat()"
+              class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-4 py-2 rounded-xl shadow-xs transition shrink-0">
+              Send ➤
+            </button>
+          </div>
+        </div>
 
         <!-- KONTAINER PANEL UPDATE ADMIN ITDS -->
         <div id="adminPanelContainer"></div>
@@ -2796,6 +2823,14 @@
       } else {
         btnSave.classList.add('hidden');
       }
+      
+      loadTicketChat(ticket['Issue ID']);
+      if (chatPollTimer) clearInterval(chatPollTimer);
+      chatPollTimer = setInterval(() => {
+        if (currentEditingTicket && !document.getElementById('ticketModal').classList.contains('hidden')) {
+          loadTicketChat(currentEditingTicket['Issue ID'], true);
+        }
+      }, 5000);
 
       document.getElementById('ticketModal').classList.remove('hidden');
       if (adminMode) {
@@ -2806,6 +2841,154 @@
 
     function closeModal() {
       document.getElementById('ticketModal').classList.add('hidden');
+      if (chatPollTimer) {
+        clearInterval(chatPollTimer);
+        chatPollTimer = null;
+      }
+    }
+    // ==========================================
+    // DISKUSI / CHAT SEMENTARA PER TIKET
+    // ==========================================
+    let chatPollTimer = null;
+
+    function escapeChatHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function handleChatInputKeydown(e) {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendTicketChat();
+      }
+    }
+
+    async function loadTicketChat(issueId, isSilent = false) {
+      if (!issueId) return;
+      const listEl = document.getElementById('ticketChatList');
+      if (!listEl) return;
+
+      if (!isSilent) {
+        listEl.innerHTML = '<p class="text-center text-slate-400 py-4">⏳ Memuat riwayat diskusi...</p>';
+      }
+
+      try {
+        const token = getSessionToken();
+        const res = await fetch(`${GAS_WEBAPP_URL}?action=getTicketChat&token=${encodeURIComponent(token)}&issueId=${encodeURIComponent(issueId)}&_t=${Date.now()}`);
+        const json = await res.json();
+
+        if (json.status === 'unauthorized') {
+          closeModal();
+          handleUnauthorizedSession(json.message);
+          return;
+        }
+
+        if (json.status === 'success') {
+          renderTicketChatMessages(json.messages || []);
+        }
+      } catch (err) {
+        if (!isSilent) {
+          listEl.innerHTML = `<p class="text-center text-rose-500 py-3">Gagal memuat diskusi: ${err.message}</p>`;
+        }
+      }
+    }
+
+    function renderTicketChatMessages(messages) {
+      const listEl = document.getElementById('ticketChatList');
+      const badgeEl = document.getElementById('chatMsgCountBadge');
+      if (!listEl) return;
+
+      if (badgeEl) badgeEl.textContent = messages.length;
+
+      if (messages.length === 0) {
+        listEl.innerHTML = '<p class="text-center text-slate-400 py-4 italic">Belum ada diskusi. Mulai percakapan untuk klarifikasi kendala atau progres tiket.</p>';
+        return;
+      }
+
+      const myEmail = (currentUser?.email || '').trim().toLowerCase();
+      const wasAtBottom = listEl.scrollHeight - listEl.scrollTop <= listEl.clientHeight + 40;
+
+      listEl.innerHTML = messages.map(m => {
+        const isMe = m.senderEmail.trim().toLowerCase() === myEmail;
+        const roleLower = (m.role || '').toLowerCase();
+        const isItds = roleLower.includes('admin') || roleLower.includes('full');
+
+        const roleTag = isItds
+          ? '<span class="text-[9px] font-extrabold px-1.5 py-0.2 rounded bg-indigo-100 text-indigo-700">ITDS</span>'
+          : '<span class="text-[9px] font-bold px-1.5 py-0.2 rounded bg-slate-200 text-slate-700">User</span>';
+
+        return `
+          <div class="flex flex-col ${isMe ? 'items-end' : 'items-start'}">
+            <div class="flex items-center gap-1.5 mb-0.5 px-1">
+              <span class="text-[10px] font-bold text-slate-600">${escapeChatHtml(m.senderName)}</span>
+              ${roleTag}
+              <span class="text-[9px] text-slate-400">${escapeChatHtml(m.timestamp)}</span>
+            </div>
+            <div class="max-w-[85%] rounded-2xl px-3.5 py-2 whitespace-pre-line leading-relaxed shadow-2xs ${
+              isMe
+                ? 'bg-indigo-600 text-white rounded-tr-xs'
+                : (isItds ? 'bg-indigo-50 border border-indigo-200 text-slate-800 rounded-tl-xs' : 'bg-slate-100 border border-slate-200 text-slate-800 rounded-tl-xs')
+            }">${escapeChatHtml(m.message)}</div>
+          </div>
+        `;
+      }).join('');
+
+      if (wasAtBottom) {
+        listEl.scrollTop = listEl.scrollHeight;
+      }
+    }
+
+    async function sendTicketChat() {
+      if (!currentEditingTicket || !currentUser) return;
+      const inputEl = document.getElementById('ticketChatInput');
+      const btnEl = document.getElementById('btnSendChat');
+      const msg = (inputEl?.value || '').trim();
+      if (!msg) return;
+
+      inputEl.disabled = true;
+      btnEl.disabled = true;
+      btnEl.textContent = '⏳...';
+
+      try {
+        const res = await fetch(GAS_WEBAPP_URL, {
+          method: 'POST',
+          body: JSON.stringify({
+            action: 'sendTicketChat',
+            token: getSessionToken(),
+            issueId: currentEditingTicket['Issue ID'],
+            senderName: currentUser.name,
+            senderEmail: currentUser.email,
+            role: currentUser.role,
+            message: msg
+          })
+        });
+        const json = await res.json();
+
+        if (json.status === 'unauthorized') {
+          closeModal();
+          handleUnauthorizedSession(json.message);
+          return;
+        }
+
+        if (json.status === 'success') {
+          inputEl.value = '';
+          renderTicketChatMessages(json.messages || []);
+          const listEl = document.getElementById('ticketChatList');
+          if (listEl) listEl.scrollTop = listEl.scrollHeight;
+        } else {
+          alert(json.message || 'Gagal mengirim pesan.');
+        }
+      } catch (err) {
+        alert('Error mengirim pesan: ' + err.message);
+      } finally {
+        inputEl.disabled = false;
+        btnEl.disabled = false;
+        btnEl.textContent = 'Kirim ➤';
+        inputEl.focus();
+      }
     }
 
     function setUserVerification(status) {
