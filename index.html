@@ -648,11 +648,11 @@
             <table class="w-full text-left border-collapse">
               <thead>
                 <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                  <th class="py-3 px-4">ID</th>
-                  <th class="py-3 px-4">Modul & Issue</th>
-                  <th class="py-3 px-4">Create by</th>
-                  <th class="py-3 px-4">Assigne & Estimation</th>
-                  <th class="py-3 px-4">State & Verify</th>
+                  <th class="py-3 px-3">#ID</th>
+                  <th class="py-3 px-3">Description</th>
+                  <th class="py-3 px-3">Create by</th>
+                  <th class="py-3 px-3">Assigne & Estimation</th>
+                  <th class="py-3 px-3">State</th>
                 </tr>
               </thead>
               <tbody id="ticketTableBody" class="divide-y divide-slate-100 text-xs"></tbody>
@@ -2485,57 +2485,57 @@
         let verifyBadge = '';
         if (verifyRaw === 'CONFIRMED') {
           verifyBadge = `
-            <span class="inline-flex items-center justify-center gap-1 min-w-[112px] text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-white text-emerald-700 border border-emerald-300 shadow-2xs whitespace-nowrap">
+            <span class="inline-flex items-center justify-center gap-1 min-w-[104px] text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-white text-emerald-700 border border-emerald-300 shadow-2xs whitespace-nowrap">
               <span>✅</span><span>Confirmed</span>
             </span>`;
         } else if (verifyRaw === 'INCOMPLETE') {
           verifyBadge = `
-            <span class="inline-flex items-center justify-center gap-1 min-w-[112px] text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-white text-rose-700 border border-rose-300 shadow-2xs whitespace-nowrap">
+            <span class="inline-flex items-center justify-center gap-1 min-w-[104px] text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-white text-rose-700 border border-rose-300 shadow-2xs whitespace-nowrap">
               <span>⚠️</span><span>Incomplete</span>
             </span>`;
         } else if (isReviewState) {
           verifyBadge = `
-            <span class="inline-flex items-center justify-center gap-1 min-w-[112px] text-[10px] font-bold px-2 py-0.5 rounded-lg bg-amber-50/90 text-amber-700 border border-amber-200 whitespace-nowrap">
+            <span class="inline-flex items-center justify-center gap-1 min-w-[104px] text-[10px] font-bold px-2 py-0.5 rounded-lg bg-amber-50/90 text-amber-700 border border-amber-200 whitespace-nowrap">
               <span>⏳</span><span>Need Verify</span>
             </span>`;
         }
 
         const ratingBadge = t['User Feedback']
-          ? `<span class="inline-flex items-center justify-center gap-1 min-w-[112px] text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-amber-100 text-amber-800 border border-amber-300 whitespace-nowrap">⭐ ${t['User Feedback']}/10</span>`
+          ? `<span class="inline-flex items-center justify-center gap-1 min-w-[104px] text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-amber-100 text-amber-800 border border-amber-300 whitespace-nowrap">⭐ ${t['User Feedback']}/10</span>`
           : '';
         const picText = t['Assigned 2'] ? `${t['Assigned'] || '-'} & ${t['Assigned 2']}` : (t['Assigned'] || '-');
         const idKey = String(t['Issue ID'] || '').trim();
         const totalChat = chatSummariesCache[idKey]?.count || 0;
         const seenChat = getSeenChatCounts()[idKey] || 0;
         const unreadChatBadge = totalChat > seenChat
-          ? `<span class="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-extrabold bg-rose-600 text-white animate-bounce">💬 ${totalChat - seenChat}</span>`
+          ? `<span class="ml-1 inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-extrabold bg-rose-600 text-white animate-bounce">💬 ${totalChat - seenChat}</span>`
           : '';
 
         return `
           <tr onclick='openTicketModal(${JSON.stringify(t).replace(/'/g, "&#39;")})' class="ticket-row ${sla.rowClass} cursor-pointer group">
-            <td class="py-3.5 px-4 font-extrabold text-indigo-600 align-top whitespace-nowrap">
+            <td class="py-3.5 px-3 font-extrabold text-indigo-600 align-top whitespace-nowrap">
               <div class="flex items-center gap-1">
                 <span>#${t['Issue ID']}</span>${unreadChatBadge}
                 <span class="row-arrow text-indigo-500 font-black">→</span>
               </div>
             </td>
-            <td class="py-3.5 px-4 align-top max-w-xs">
-              <div class="flex flex-wrap items-center gap-1.5 mb-1">
+            <td class="py-3.5 px-3 align-top max-w-[205px] xl:max-w-[225px] break-words">
+              <div class="flex flex-wrap items-center gap-1 mb-1">
                 <span class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-200/80 text-slate-700 group-hover:bg-indigo-100 group-hover:text-indigo-800 transition-colors">${t['Request Access-Module-Support'] || '-'}</span>
                 ${isAdminUser() && t['Priority'] ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-50 text-rose-600 border border-rose-100">${t['Priority']}</span>` : ''}
               </div>
               <p class="text-slate-700 line-clamp-2 leading-snug group-hover:text-slate-900 transition-colors">${t['Description'] || '-'}</p>
               <span class="text-[10px] text-slate-400">${t['Date Created'] || ''}</span>
             </td>
-            <td class="py-3.5 px-4 align-top">
-              <div class="font-semibold text-slate-800">${t['Full Name'] || '-'}</div>
-              <div class="text-[11px] text-slate-500">${t['Company'] || ''}</div>
+            <td class="py-3.5 px-3 align-top max-w-[115px]">
+              <div class="font-semibold text-slate-800 truncate" title="${t['Full Name'] || ''}">${t['Full Name'] || '-'}</div>
+              <div class="text-[11px] text-slate-500 leading-tight">${t['Company'] || ''}</div>
             </td>
-            <td class="py-3.5 px-4 align-top">
-              <div class="font-bold text-slate-700">${picText}</div>
+            <td class="py-3.5 px-3 align-top max-w-[135px]">
+              <div class="font-bold text-slate-700 leading-snug">${picText}</div>
               ${sla.html}
             </td>
-            <td class="py-3.5 px-4 align-top whitespace-nowrap">
+            <td class="py-3.5 px-3 align-top w-[124px]">
               ${stateBadgeHtml}
               ${(verifyBadge || ratingBadge) ? `<div class="mt-1.5 flex flex-wrap sm:flex-col items-start gap-1">${verifyBadge}${ratingBadge}</div>` : ''}
             </td>
@@ -2543,7 +2543,7 @@
         `;
       }).join('');
     }
-
+    
     function getStateColor(state) {
       const s = (state || '').toLowerCase();
       if (s === 'done') return 'bg-emerald-100 text-emerald-800';
@@ -2558,27 +2558,27 @@
       const s = raw.toLowerCase();
 
       let style = 'bg-amber-50 text-amber-800 border-amber-300';
-      let icon = '<span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>';
+      let icon = '<span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse shrink-0"></span>';
 
       if (s === 'in progress') {
         style = 'bg-blue-50 text-blue-700 border-blue-300';
-        icon = '<span class="w-1.5 h-1.5 rounded-full bg-blue-600 animate-pulse"></span>';
+        icon = '<span class="w-1.5 h-1.5 rounded-full bg-blue-600 animate-pulse shrink-0"></span>';
       } else if (s === 'test & review') {
         style = 'bg-orange-50 text-orange-700 border-orange-300';
-        icon = '<span class="w-1.5 h-1.5 rounded-full bg-orange-500"></span>';
+        icon = '<span class="w-1.5 h-1.5 rounded-full bg-orange-500 shrink-0"></span>';
       } else if (s === 'deployment') {
         style = 'bg-violet-600 text-white border-violet-700 shadow-xs';
-        icon = '<span class="text-[10px] leading-none">🚀</span>';
+        icon = '<span class="text-[10px] leading-none shrink-0">🚀</span>';
       } else if (s === 'done') {
         style = 'bg-emerald-600 text-white border-emerald-700 shadow-xs';
-        icon = '<span class="text-[10px] leading-none">✓</span>';
+        icon = '<span class="text-[10px] leading-none shrink-0">✓</span>';
       } else if (s === 'cancel') {
         style = 'bg-rose-100 text-rose-700 border-rose-300';
-        icon = '<span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>';
+        icon = '<span class="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0"></span>';
       }
 
       return `
-        <span class="inline-flex items-center justify-center gap-1.5 min-w-[112px] px-2.5 py-1 rounded-lg border text-[11px] font-extrabold tracking-wide whitespace-nowrap ${style}">
+        <span class="inline-flex items-center justify-center gap-1 min-w-[104px] px-2 py-1 rounded-lg border text-[10.5px] font-extrabold tracking-tight whitespace-nowrap ${style}">
           ${icon}
           <span>${raw}</span>
         </span>
