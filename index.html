@@ -3797,10 +3797,16 @@
     }
 
     (function () {
-      // 1. Blokir Klik Kanan
-      document.addEventListener('contextmenu', function (e) {
-        e.preventDefault();
-      });
+      // Deteksi perangkat HP & Tablet (termasuk iPhone, iPad, iPadOS, dan Android)
+      const isMobileOrTablet = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+      // 1. Blokir Klik Kanan (hanya di Desktop agar tekan-tahan/copy di HP tetap normal)
+      if (!isMobileOrTablet) {
+        document.addEventListener('contextmenu', function (e) {
+          e.preventDefault();
+        });
+      }
 
       // 2. Blokir Shortcut Keyboard DevTools & View Source
       document.addEventListener('keydown', function (e) {
@@ -3815,7 +3821,9 @@
         }
       });
 
-      // 3. Kunci Layar Jika DevTools Dibuka Lewat Menu Browser
+      // 3. Kunci Layar Jika DevTools Dibuka (Khusus Browser Desktop)
+      if (isMobileOrTablet) return;
+
       let isLocked = false;
       function lockPortalScreen() {
         if (isLocked) return;
@@ -3832,7 +3840,7 @@
 
         const start = performance.now();
         debugger;
-        const timeTaken = performance.now() - start > 100;
+        const timeTaken = performance.now() - start > 250;
 
         if (widthDiff || heightDiff || timeTaken) {
           lockPortalScreen();
