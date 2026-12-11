@@ -2478,11 +2478,31 @@
       }
 
       tbody.innerHTML = filtered.slice(0, 60).map(({ ticket: t, sla }) => {
-        const badgeClass = getStateColor(t['State']);
-        const verifyBadge = t['User Verification']
-          ? `<span class="mt-1 inline-block text-[10px] font-bold px-2 py-0.5 rounded ${t['User Verification'].toUpperCase() === 'CONFIRMED' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'}">${t['User Verification']}</span>`
+        const stateBadgeHtml = getStateBadgeHtml(t['State']);
+        const verifyRaw = (t['User Verification'] || '').trim().toUpperCase();
+        const isReviewState = (t['State'] || '').trim().toLowerCase() === 'test & review';
+
+        let verifyBadge = '';
+        if (verifyRaw === 'CONFIRMED') {
+          verifyBadge = `
+            <span class="inline-flex items-center justify-center gap-1 min-w-[112px] text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-white text-emerald-700 border border-emerald-300 shadow-2xs whitespace-nowrap">
+              <span>✅</span><span>Confirmed</span>
+            </span>`;
+        } else if (verifyRaw === 'INCOMPLETE') {
+          verifyBadge = `
+            <span class="inline-flex items-center justify-center gap-1 min-w-[112px] text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-white text-rose-700 border border-rose-300 shadow-2xs whitespace-nowrap">
+              <span>⚠️</span><span>Incomplete</span>
+            </span>`;
+        } else if (isReviewState) {
+          verifyBadge = `
+            <span class="inline-flex items-center justify-center gap-1 min-w-[112px] text-[10px] font-bold px-2 py-0.5 rounded-lg bg-amber-50/90 text-amber-700 border border-amber-200 whitespace-nowrap">
+              <span>⏳</span><span>Need Verify</span>
+            </span>`;
+        }
+
+        const ratingBadge = t['User Feedback']
+          ? `<span class="inline-flex items-center justify-center gap-1 min-w-[112px] text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-amber-100 text-amber-800 border border-amber-300 whitespace-nowrap">⭐ ${t['User Feedback']}/10</span>`
           : '';
-        const ratingBadge = t['User Feedback'] ? `<span class="mt-1 inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">⭐ ${t['User Feedback']}/10</span>` : '';
         const picText = t['Assigned 2'] ? `${t['Assigned'] || '-'} & ${t['Assigned 2']}` : (t['Assigned'] || '-');
         const idKey = String(t['Issue ID'] || '').trim();
         const totalChat = chatSummariesCache[idKey]?.count || 0;
@@ -2531,6 +2551,38 @@
       if (s === 'test & review' || s === 'deployment') return 'bg-purple-100 text-purple-800';
       if (s === 'cancel') return 'bg-rose-100 text-rose-800';
       return 'bg-amber-100 text-amber-800';
+    }
+    
+    function getStateBadgeHtml(state) {
+      const raw = (state || 'New').trim();
+      const s = raw.toLowerCase();
+
+      let style = 'bg-amber-50 text-amber-800 border-amber-300';
+      let icon = '<span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>';
+
+      if (s === 'in progress') {
+        style = 'bg-blue-50 text-blue-700 border-blue-300';
+        icon = '<span class="w-1.5 h-1.5 rounded-full bg-blue-600 animate-pulse"></span>';
+      } else if (s === 'test & review') {
+        style = 'bg-orange-50 text-orange-700 border-orange-300';
+        icon = '<span class="w-1.5 h-1.5 rounded-full bg-orange-500"></span>';
+      } else if (s === 'deployment') {
+        style = 'bg-violet-600 text-white border-violet-700 shadow-xs';
+        icon = '<span class="text-[10px] leading-none">🚀</span>';
+      } else if (s === 'done') {
+        style = 'bg-emerald-600 text-white border-emerald-700 shadow-xs';
+        icon = '<span class="text-[10px] leading-none">✓</span>';
+      } else if (s === 'cancel') {
+        style = 'bg-rose-100 text-rose-700 border-rose-300';
+        icon = '<span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>';
+      }
+
+      return `
+        <span class="inline-flex items-center justify-center gap-1.5 min-w-[112px] px-2.5 py-1 rounded-lg border text-[11px] font-extrabold tracking-wide whitespace-nowrap ${style}">
+          ${icon}
+          <span>${raw}</span>
+        </span>
+      `;
     }
 
     function autoResizeTextarea(el) {
